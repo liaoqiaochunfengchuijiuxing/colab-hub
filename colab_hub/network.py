@@ -138,7 +138,7 @@ def _start_tailscale(cfg: HubConfig, status: NetworkStatus, stop_event: threadin
                 "--tun=userspace-networking",
                 f"--state={TS_LOCAL_STATE}",
                 f"--socket={TS_SOCK}",
-                "--outbound-http-proxy-listen=localhost:1055",
+                "--port=0",
             ],
             stdout=log_f,
             stderr=subprocess.STDOUT,
@@ -160,7 +160,14 @@ def _start_tailscale(cfg: HubConfig, status: NetworkStatus, stop_event: threadin
             backend_state = ""
 
     if backend_state != "Running":
-        up_cmd = ts_cmd_base + ["up", f"--hostname={cfg.node.ts_hostname}", "--accept-dns=false"]
+        up_cmd = ts_cmd_base + ["up", "--accept-dns=false", "--accept-routes=false"]
+        # Preserve existing machine name from persisted state on primary node unless explicitly customized
+        explicit_ts = bool(
+            os.environ.get("COLAB_HUB_TS_HOSTNAME", "").strip()
+            or (cfg.raw.get("network") or {}).get("ts_primary_hostname") not in ("", "colab-node", None)
+        )
+        if not (cfg.node.is_primary and drive_state.is_file() and not explicit_ts):
+            up_cmd.append(f"--hostname={cfg.node.ts_hostname}")
         authkey = os.environ.get("TS_AUTHKEY", "").strip()
         authkey_file = cfg.network_state_dir / "ts_authkey.txt"
         if not authkey and authkey_file.is_file():
@@ -192,6 +199,8 @@ def _start_tailscale(cfg: HubConfig, status: NetworkStatus, stop_event: threadin
                 self_node = data.get("Self") or {}
                 ips = self_node.get("TailscaleIPs") or []
                 dns_name = str(self_node.get("DNSName") or "").rstrip(".")
+                if self_node.get("HostName"):
+                    status.ts_hostname = str(self_node["HostName"])
                 status.ts_ip = ips[0] if ips else ""
                 status.ts_connected = True
 
@@ -362,6 +371,7 @@ def _start_cloudflare(cfg: HubConfig, status: NetworkStatus) -> None:
         [
             "cloudflared",
             "tunnel",
+            "--no-autoupdate",
             "--config",
             str(config_yml),
             "--protocol",
