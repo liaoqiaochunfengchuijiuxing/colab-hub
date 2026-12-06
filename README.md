@@ -55,7 +55,7 @@ downloads:
 
 ```python
 from google.colab import drive; drive.mount('/content/drive')
-!COLAB_HUB_REPO="https://github.com/<YOUR_USER>/colab-hub.git" bash -c 'curl -fsSL https://raw.githubusercontent.com/<YOUR_USER>/colab-hub/main/scripts/boot.sh | bash'
+!curl -fsSL https://raw.githubusercontent.com/liaoqiaochunfengchuijiuxing/colab-hub/main/scripts/boot.sh | bash
 ```
 
 或者直接打开仓库内的 [`notebooks/Colab_Hub_Launcher.ipynb`](notebooks/Colab_Hub_Launcher.ipynb) 一键运行。

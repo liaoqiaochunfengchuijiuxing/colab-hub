@@ -200,7 +200,7 @@ pre.code{background:#090c12;border:1px solid var(--border);border-radius:10px;pa
     <div class="card" style="margin-top:16px;">
       <h3>🖥️ 多卡 Colab 一行启动命令</h3>
       <p class="desc">在任意新开 Colab GPU 笔记本挂载 Google Drive 后，执行一行命令即可自动识别现有集群节点（<code>main</code> → <code>gpu2</code> → <code>gpu3</code>），自动分配独立子域名与 Tailscale 节点名，并共享云盘作品库与默认下载配置：</p>
-      <pre class="code">!curl -fsSL https://raw.githubusercontent.com/&lt;YOUR_GITHUB_USER&gt;/colab-hub/main/scripts/boot.sh | bash</pre>
+      <pre class="code">!curl -fsSL https://raw.githubusercontent.com/liaoqiaochunfengchuijiuxing/colab-hub/main/scripts/boot.sh | bash</pre>
       <p class="desc">如需在本地/未推送前直接从 Drive 或已有仓库运行：</p>
       <pre class="code">!python /content/colab-hub/scripts/launch.py</pre>
     </div>

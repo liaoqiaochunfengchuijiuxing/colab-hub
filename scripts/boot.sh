@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # One-line launcher for Colab Hub (single-GPU & multi-GPU auto-cluster).
 # Usage in a Google Colab cell (after mounting Google Drive):
-#   !curl -fsSL https://raw.githubusercontent.com/<YOUR_USER>/colab-hub/main/scripts/boot.sh | bash
+#   !curl -fsSL https://raw.githubusercontent.com/liaoqiaochunfengchuijiuxing/colab-hub/main/scripts/boot.sh | bash
 # Or pass flags:
-#   !curl -fsSL https://raw.githubusercontent.com/<YOUR_USER>/colab-hub/main/scripts/boot.sh | bash -s -- --node auto
+#   !curl -fsSL https://raw.githubusercontent.com/liaoqiaochunfengchuijiuxing/colab-hub/main/scripts/boot.sh | bash -s -- --node auto
 
 set -euo pipefail
 
+DEFAULT_REPO_URL="https://github.com/liaoqiaochunfengchuijiuxing/colab-hub.git"
 REPO_URL="${COLAB_HUB_REPO:-}"
 INSTALL_DIR="${COLAB_HUB_DIR:-/content/colab-hub}"
 DRIVE_REPO_DIR="${COLAB_HUB_DRIVE_REPO:-/content/drive/MyDrive/colab_hub/repo}"
@@ -22,6 +23,10 @@ try:
 except Exception:
     pass
 ' "$DRIVE_HUB_YAML" 2>/dev/null || true)"
+fi
+
+if [ -z "$REPO_URL" ]; then
+  REPO_URL="$DEFAULT_REPO_URL"
 fi
 
 if [ -n "$REPO_URL" ]; then
