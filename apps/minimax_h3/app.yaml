@@ -1,0 +1,14 @@
+slug: minimax-h3
+name: MiniMax H3 视频工作台
+description: 768p 24fps 带原生音视频生成：支持首尾帧 (fl2v)、参考生视频 (r2v)、音频对口型 (lipsync) 与文生视频 (t2v)
+port: 18002
+vram_gb: 60.0
+venv_name: minimax-h3
+health_path: /api/health
+idle_unload_minutes: 30
+required_packages:
+  - h3-common
+optional_packages:
+  - h3-fl2v
+  - h3-ref2v
+license_notice: MiniMax H3 Community License 对美国、英国、韩国及欧盟地区存在使用范围说明，请确认符合许可证要求后使用。

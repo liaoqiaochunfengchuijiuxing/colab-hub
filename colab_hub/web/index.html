@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Colab Hub · GPU 服务与模型总控台</title>
+<style>
+:root{
+  --bg:#0a0d14; --panel:#121723; --panel2:#181f2f; --border:#252f44;
+  --text:#eef2ff; --muted:#94a3b8; --accent:#6366f1; --accent2:#818cf8;
+  --ok:#10b981; --warn:#f59e0b; --err:#ef4444;
+}
+*{box-sizing:border-box;}
+body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;min-height:100vh;}
+a{color:var(--accent2);text-decoration:none;}
+.topbar{position:sticky;top:0;z-index:30;background:rgba(10,13,20,.92);backdrop-filter:blur(10px);border-bottom:1px solid var(--border);padding:12px 20px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:17px;}
+.badge{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:600;border:1px solid var(--border);background:var(--panel2);color:var(--text);}
+.badge.ok{border-color:rgba(16,185,129,.4);background:rgba(16,185,129,.12);color:#6ee7b7;}
+.badge.warn{border-color:rgba(245,158,11,.4);background:rgba(245,158,11,.12);color:#fcd34d;}
+.badge.err{border-color:rgba(239,68,68,.4);background:rgba(239,68,68,.12);color:#fca5a5;}
+.badge.info{border-color:rgba(99,102,241,.4);background:rgba(99,102,241,.14);color:#c7d2fe;}
+.telemetry{display:flex;flex-wrap:wrap;gap:8px;align-items:center;}
+.cluster-bar{background:var(--panel);border-bottom:1px solid var(--border);padding:8px 20px;display:flex;align-items:center;gap:8px;overflow-x:auto;font-size:12px;}
+.node-pill{padding:5px 11px;border-radius:999px;border:1px solid var(--border);background:var(--panel2);color:var(--muted);display:inline-flex;align-items:center;gap:6px;white-space:nowrap;}
+.node-pill.self{border-color:var(--accent);color:#fff;background:rgba(99,102,241,.18);}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--ok);display:inline-block;}
+.wrap{max-width:1320px;margin:0 auto;padding:20px;}
+.tabs{display:flex;gap:8px;border-bottom:1px solid var(--border);margin-bottom:20px;flex-wrap:wrap;}
+.tab{padding:10px 16px;background:none;border:none;border-bottom:2px solid transparent;color:var(--muted);font-size:14px;font-weight:600;cursor:pointer;}
+.tab.active{color:#fff;border-bottom-color:var(--accent);}
+.section{display:none;}
+.section.active{display:block;}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(370px,1fr));gap:16px;}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:12px;}
+.card h3{margin:0;font-size:16px;display:flex;align-items:center;justify-content:space-between;gap:8px;}
+.desc{margin:0;color:var(--muted);font-size:13px;line-height:1.55;}
+.meta-row{display:flex;flex-wrap:wrap;gap:6px;font-size:12px;}
+.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto;}
+.btn{padding:8px 13px;border-radius:9px;border:1px solid var(--border);background:var(--panel2);color:var(--text);font-size:13px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px;}
+.btn:hover{border-color:#475569;}
+.btn.primary{background:linear-gradient(135deg,#6366f1,#4f46e5);border-color:transparent;color:#fff;}
+.btn.ok{background:rgba(16,185,129,.16);border-color:rgba(16,185,129,.45);color:#6ee7b7;}
+.btn.danger{background:rgba(239,68,68,.14);border-color:rgba(239,68,68,.4);color:#fca5a5;}
+.btn:disabled{opacity:.5;cursor:not-allowed;}
+.notice{font-size:11px;color:#fcd34d;background:rgba(245,158,11,.08);border:1px solid rgba(245,158,11,.25);border-radius:8px;padding:7px 10px;line-height:1.5;}
+table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--border);border-radius:12px;overflow:hidden;font-size:13px;}
+th,td{padding:11px 12px;border-bottom:1px solid var(--border);text-align:left;vertical-align:middle;}
+th{background:var(--panel2);color:var(--muted);font-weight:600;font-size:12px;}
+tr:last-child td{border-bottom:none;}
+.bar{height:8px;background:#1e293b;border-radius:999px;overflow:hidden;min-width:120px;}
+.bar > div{height:100%;background:linear-gradient(90deg,#6366f1,#10b981);transition:width .3s;}
+.form-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:14px;margin-top:14px;}
+input,select{background:var(--panel2);border:1px solid var(--border);color:var(--text);padding:8px 10px;border-radius:8px;font-size:13px;outline:none;}
+input:focus,select:focus{border-color:var(--accent);}
+.gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px;margin-top:14px;}
+.asset-card{background:var(--panel);border:1px solid var(--border);border-radius:12px;overflow:hidden;display:flex;flex-direction:column;}
+.asset-media{aspect-ratio:16/10;background:#07090e;display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative;}
+.asset-media img,.asset-media video{width:100%;height:100%;object-fit:contain;}
+.asset-body{padding:11px;display:flex;flex-direction:column;gap:7px;font-size:12px;}
+.asset-prompt{color:#e2e8f0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.45;min-height:34px;}
+pre.code{background:#090c12;border:1px solid var(--border);border-radius:10px;padding:14px;overflow:auto;font-size:12px;color:#cbd5e1;line-height:1.55;margin:8px 0;}
+.modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.68);display:none;align-items:center;justify-content:center;z-index:50;padding:16px;}
+.modal-bg.open{display:flex;}
+.modal{background:var(--panel);border:1px solid var(--border);border-radius:14px;width:820px;max-width:96vw;max-height:86vh;display:flex;flex-direction:column;overflow:hidden;}
+.modal-head{padding:12px 16px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;font-weight:600;}
+.modal-body{padding:14px;overflow:auto;font-family:ui-monospace,Consolas,monospace;font-size:12px;white-space:pre-wrap;color:#cbd5e1;background:#080b11;flex:1;}
+.toast{position:fixed;bottom:20px;right:20px;background:#1e293b;border:1px solid #475569;color:#fff;padding:10px 16px;border-radius:10px;font-size:13px;z-index:60;display:none;}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="brand">
+    <span>⚡ Colab Hub</span>
+    <span class="badge info" id="nodeBadge">node: ...</span>
+    <span class="badge" id="driveBadge">☁️ 云盘检测中</span>
+  </div>
+  <div class="telemetry">
+    <span class="badge" id="gpuBadge">GPU: --</span>
+    <span class="badge" id="diskBadge">NVMe: --</span>
+    <button class="btn" onclick="refreshAll()">刷新状态</button>
+  </div>
+</div>
+
+<div class="cluster-bar" id="clusterBar">
+  <span style="color:var(--muted);font-weight:600;">GPU 集群节点:</span>
+  <span class="node-pill self">加载中...</span>
+</div>
+
+<div class="wrap">
+  <div class="tabs">
+    <button class="tab active" data-tab="apps" onclick="switchTab('apps')">🚀 服务总览</button>
+    <button class="tab" data-tab="downloads" onclick="switchTab('downloads')">⬇️ 并发下载中心</button>
+    <button class="tab" data-tab="gallery" onclick="switchTab('gallery')">☁️ 云盘作品库</button>
+    <button class="tab" data-tab="mcp" onclick="switchTab('mcp')">🔌 MCP 与多卡接入</button>
+  </div>
+
+  <!-- TAB 1: APPS -->
+  <div class="section active" id="sec-apps">
+    <div class="grid" id="appsGrid"></div>
+  </div>
+
+  <!-- TAB 2: DOWNLOADS -->
+  <div class="section" id="sec-downloads">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+      <div>
+        <strong style="font-size:15px;">内置模型包与启动默认预下载设置</strong>
+        <div style="font-size:12px;color:var(--muted);margin-top:3px;">勾选「启动默认下载」后点击保存，配置将持久化至 Google Drive 的 <code>colab_hub/config/hub.yaml</code>，下次任意 GPU 节点启动自动按该清单并发预拉取。</div>
+      </div>
+      <button class="btn primary" onclick="saveDefaultPackages()">💾 保存默认下载配置到云盘</button>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th style="width:92px;">默认下载</th>
+          <th>模型包</th>
+          <th style="width:90px;">体积</th>
+          <th style="width:170px;">状态</th>
+          <th style="width:220px;">操作</th>
+        </tr>
+      </thead>
+      <tbody id="pkgTableBody"></tbody>
+    </table>
+
+    <div class="form-row">
+      <strong style="width:100%;font-size:14px;">➕ 自定义高速并发下载（HF 快照 / 32线程 Range / URL / 云盘私有模型）</strong>
+      <select id="dlKind">
+        <option value="hf_snapshot">HuggingFace 仓库快照</option>
+        <option value="hf_file">HuggingFace 单文件 (32线程Range)</option>
+        <option value="url">直链 URL (aria2c / Range)</option>
+        <option value="drive">云盘私有模型拉取 (MyDrive/colab_hub/models/)</option>
+      </select>
+      <input id="dlSource" style="flex:2;min-width:240px;" placeholder="如 Qwen/Qwen-Image-2.1 或 https://... 或 lora.safetensors"/>
+      <input id="dlFilename" style="flex:1;min-width:160px;" placeholder="文件名（HF单文件必填，其余可选）"/>
+      <input id="dlSubdir" style="width:130px;" value="custom" placeholder="目标子目录"/>
+      <label style="font-size:12px;display:flex;align-items:center;gap:5px;color:var(--muted);">
+        <input type="checkbox" id="dlSaveDrive"/> 备份到云盘
+      </label>
+      <button class="btn primary" onclick="submitCustomDownload()">加入并发队列</button>
+    </div>
+
+    <h4 style="margin:18px 0 8px;">下载任务队列</h4>
+    <table>
+      <thead>
+        <tr>
+          <th>任务</th>
+          <th style="width:100px;">状态</th>
+          <th style="width:210px;">进度</th>
+          <th style="width:110px;">速度</th>
+          <th style="width:90px;">操作</th>
+        </tr>
+      </thead>
+      <tbody id="jobsTableBody"></tbody>
+    </table>
+  </div>
+
+  <!-- TAB 3: GALLERY -->
+  <div class="section" id="sec-gallery">
+    <div class="form-row" style="margin-top:0;">
+      <select id="galApp" onchange="loadAssets()">
+        <option value="">全部应用</option>
+        <option value="qwen-image-21">Qwen-Image-2.1</option>
+        <option value="minimax-h3">MiniMax H3</option>
+        <option value="uploads">上传参考素材</option>
+      </select>
+      <select id="galKind" onchange="loadAssets()">
+        <option value="">全部类型</option>
+        <option value="image">图片 (PNG)</option>
+        <option value="video">视频 (MP4)</option>
+        <option value="audio">音频</option>
+      </select>
+      <input id="galQuery" style="flex:1;min-width:180px;" placeholder="搜索提示词或文件名..." onkeydown="if(event.key==='Enter')loadAssets()"/>
+      <button class="btn" onclick="loadAssets()">🔍 搜索/跨卡同步</button>
+      <label class="btn primary" style="cursor:pointer;">
+        📤 上传参考图/音频
+        <input type="file" id="uploadInput" style="display:none;" onchange="uploadAsset(this)"/>
+      </label>
+    </div>
+    <div class="gallery" id="galleryGrid"></div>
+  </div>
+
+  <!-- TAB 4: MCP & MULTI-GPU -->
+  <div class="section" id="sec-mcp">
+    <div class="card">
+      <h3>🔌 Streamable HTTP MCP 接入配置</h3>
+      <p class="desc">将下方配置填入 Claude / Cursor / Antigravity / 任意支持 Streamable HTTP 的 MCP 客户端。访问令牌请使用 Google Drive <code>tailscale_colab/access_token.txt</code> 中的密码。</p>
+      <pre class="code" id="mcpSnippet"></pre>
+      <div class="meta-row">
+        <span class="badge info">hub_status</span>
+        <span class="badge info">hub_nodes</span>
+        <span class="badge info">hub_apps</span>
+        <span class="badge info">hub_downloads</span>
+        <span class="badge info">hub_assets</span>
+        <span class="badge ok">qwen_image_generate / job</span>
+        <span class="badge ok">h3_video_submit / job</span>
+      </div>
+    </div>
+    <div class="card" style="margin-top:16px;">
+      <h3>🖥️ 多卡 Colab 一行启动命令</h3>
+      <p class="desc">在任意新开 Colab GPU 笔记本挂载 Google Drive 后，执行一行命令即可自动识别现有集群节点（<code>main</code> → <code>gpu2</code> → <code>gpu3</code>），自动分配独立子域名与 Tailscale 节点名，并共享云盘作品库与默认下载配置：</p>
+      <pre class="code">!curl -fsSL https://raw.githubusercontent.com/&lt;YOUR_GITHUB_USER&gt;/colab-hub/main/scripts/boot.sh | bash</pre>
+      <p class="desc">如需在本地/未推送前直接从 Drive 或已有仓库运行：</p>
+      <pre class="code">!python /content/colab-hub/scripts/launch.py</pre>
+    </div>
+  </div>
+</div>
+
+<!-- Log Modal -->
+<div class="modal-bg" id="logModal" onclick="if(event.target===this)closeLogModal()">
+  <div class="modal">
+    <div class="modal-head">
+      <span id="logTitle">服务日志</span>
+      <button class="btn" onclick="closeLogModal()">关闭</button>
+    </div>
+    <div class="modal-body" id="logBody"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+let currentTab = 'apps';
+let pollTimer = null;
+
+function toast(msg){
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.display = 'block';
+  clearTimeout(el._t);
+  el._t = setTimeout(()=>{ el.style.display='none'; }, 3200);
+}
+
+function esc(s){
+  return String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+}
+
+function fmtBytes(b){
+  if(!b) return '0 B';
+  const u = ['B','KB','MB','GB','TB'];
+  let i = 0, v = Number(b);
+  while(v >= 1024 && i < u.length - 1){ v /= 1024; i++; }
+  return v.toFixed(i >= 2 ? 2 : 0) + ' ' + u[i];
+}
+
+function switchTab(name){
+  currentTab = name;
+  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+  document.querySelectorAll('.section').forEach(s => s.classList.toggle('active', s.id === 'sec-' + name));
+  if(name === 'gallery') loadAssets();
+  if(name === 'downloads') loadDownloads();
+  if(name === 'apps') loadApps();
+}
+
+async function api(path, opts={}){
+  const r = await fetch(path, opts);
+  const txt = await r.text();
+  let data = {};
+  try { data = JSON.parse(txt); } catch { data = {detail: txt}; }
+  if(!r.ok) throw new Error(data.detail || ('HTTP ' + r.status));
+  return data;
+}
+
+async function loadHealthAndNodes(){
+  try {
+    const h = await api('/api/health');
+    document.getElementById('nodeBadge').textContent = `节点: ${h.node.node_id}` + (h.node.is_primary ? ' (主)' : '');
+    const db = document.getElementById('driveBadge');
+    if(h.storage.drive_available){
+      db.className = 'badge ok';
+      db.textContent = `☁️ 云盘已挂载 (${h.storage.synced_assets}/${h.storage.total_assets})`;
+    } else {
+      db.className = 'badge warn';
+      db.textContent = '⚠️ 未挂载云盘 (仅本地)';
+    }
+    const g = h.gpu;
+    document.getElementById('gpuBadge').textContent = g.available
+      ? `GPU: ${g.name} · ${g.vram_used_gb}/${g.vram_total_gb} GB (${g.utilization_pct}%)`
+      : 'GPU: CPU 模式';
+    const d = h.disk;
+    document.getElementById('diskBadge').textContent = `NVMe 可用: ${d.free_gb} / ${d.total_gb} GB`;
+
+    const mcpUrl = h.mcp_url || (location.origin + '/mcp');
+    document.getElementById('mcpSnippet').textContent = JSON.stringify({
+      mcpServers: {
+        "colab-hub": {
+          url: mcpUrl,
+          headers: { Authorization: "Bearer <YOUR_DRIVE_ACCESS_TOKEN>" }
+        }
+      }
+    }, null, 2);
+
+    const nRes = await api('/api/nodes');
+    const bar = document.getElementById('clusterBar');
+    bar.innerHTML = '<span style="color:var(--muted);font-weight:600;">GPU 集群节点:</span>' +
+      nRes.nodes.map(n => {
+        const href = n.cf_url || n.ts_url || '#';
+        const label = `${esc(n.node_id)} · ${esc(n.gpu_name || 'GPU')} (${n.vram_used_gb ?? 0}/${n.vram_total_gb ?? 0}G)`;
+        if(n.is_self){
+          return `<span class="node-pill self"><span class="dot"></span>${label} [当前]</span>`;
+        }
+        return `<a class="node-pill" href="${esc(href)}" target="_blank"><span class="dot"></span>${label} ↗</a>`;
+      }).join('');
+  } catch(e){
+    console.error(e);
+  }
+}
+
+async function loadApps(){
+  try {
+    const res = await api('/api/apps');
+    const grid = document.getElementById('appsGrid');
+    grid.innerHTML = res.apps.map(a => {
+      const running = a.state === 'running';
+      const starting = a.state === 'starting' || a.state === 'installing';
+      const stBadge = running ? '<span class="badge ok">● 运行中</span>'
+        : starting ? `<span class="badge warn">⏳ ${esc(a.state)}</span>`
+        : a.state === 'error' ? '<span class="badge err">✖ 异常</span>'
+        : '<span class="badge">○ 已休眠</span>';
+      const modelBadge = a.models_ready
+        ? '<span class="badge ok">✓ 必需模型就绪</span>'
+        : `<span class="badge warn">⬇ 缺模型: ${esc(a.missing_required_packages.join(', '))}</span>`;
+      const healthMsg = a.health && a.health.model_loaded === false ? '<span class="badge warn">权重加载中...</span>' : '';
+      const notice = a.license_notice ? `<div class="notice">ℹ️ ${esc(a.license_notice)}</div>` : '';
+      const errBox = a.last_error ? `<div class="notice" style="color:#fca5a5;border-color:rgba(239,68,68,.35);background:rgba(239,68,68,.1);">错误: ${esc(a.last_error)}</div>` : '';
+      return `<div class="card">
+        <h3><span>${esc(a.name)}</span>${stBadge}</h3>
+        <p class="desc">${esc(a.description)}</p>
+        <div class="meta-row">
+          <span class="badge info">显存预估 ~${a.vram_gb} GB</span>
+          <span class="badge">端口 ${a.port}</span>
+          ${modelBadge}
+          ${healthMsg}
+        </div>
+        ${notice}
+        ${errBox}
+        <div class="actions">
+          ${running || starting
+            ? `<a class="btn primary" href="${esc(a.url_path)}" target="_blank">🌐 打开工作台 ↗</a>
+               <button class="btn danger" onclick="appAction('${esc(a.slug)}','stop')">停止释放显存</button>
+               <button class="btn" onclick="appAction('${esc(a.slug)}','restart')">重启</button>`
+            : `<button class="btn primary" onclick="appAction('${esc(a.slug)}','start')">▶ 按需启动</button>`}
+          ${!a.models_ready ? `<button class="btn ok" onclick="downloadAppModels(${JSON.stringify(a.missing_required_packages).replace(/"/g,'&quot;')})">⬇ 下载所需模型</button>` : ''}
+          <button class="btn" onclick="openLogs('${esc(a.slug)}')">📜 日志</button>
+        </div>
+      </div>`;
+    }).join('');
+  } catch(e){
+    toast('加载服务列表失败: ' + e.message);
+  }
+}
+
+async function appAction(slug, act){
+  toast(`正在对 ${slug} 执行 ${act}...`);
+  try {
+    const r = await api(`/api/apps/${slug}/${act}`, {method:'POST'});
+    if(r.evicted && r.evicted.length){
+      toast(`已自动卸载冲突服务 [${r.evicted.join(', ')}] 以腾出显存，${slug} 已拉起`);
+    } else {
+      toast(`${slug} ${act} 完成`);
+    }
+    await loadApps();
+    await loadHealthAndNodes();
+  } catch(e){
+    toast(`操作失败: ${e.message}`);
+  }
+}
+
+async function downloadAppModels(pkgs){
+  for(const p of pkgs){
+    await api('/api/downloads/start', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({package_id: p})});
+  }
+  toast('已加入并发下载队列');
+  switchTab('downloads');
+}
+
+async function openLogs(slug){
+  document.getElementById('logTitle').textContent = `服务日志 · ${slug}`;
+  document.getElementById('logBody').textContent = '加载中...';
+  document.getElementById('logModal').classList.add('open');
+  try {
+    const r = await api(`/api/apps/${slug}/logs?lines=200`);
+    document.getElementById('logBody').textContent = r.logs || '(暂无日志)';
+  } catch(e){
+    document.getElementById('logBody').textContent = '读取失败: ' + e.message;
+  }
+}
+function closeLogModal(){ document.getElementById('logModal').classList.remove('open'); }
+
+async function loadDownloads(){
+  try {
+    const r = await api('/api/downloads');
+    const tbody = document.getElementById('pkgTableBody');
+    tbody.innerHTML = r.packages.map(p => {
+      const aj = p.active_job;
+      let st = p.installed ? '<span class="badge ok">✓ 已就绪</span>' : '<span class="badge">未下载</span>';
+      if(aj && (aj.status === 'running' || aj.status === 'queued')){
+        st = `<span class="badge warn">⬇ ${aj.progress_pct}% (${aj.speed_mb_s} MB/s)</span>`;
+      }
+      return `<tr>
+        <td><input type="checkbox" class="def-pkg-cb" value="${esc(p.id)}" ${p.is_default ? 'checked' : ''}/></td>
+        <td>
+          <strong>${esc(p.name)}</strong> <code style="color:var(--muted);font-size:11px;">${esc(p.id)}</code>
+          <div style="font-size:12px;color:var(--muted);margin-top:2px;">${esc(p.description)}</div>
+        </td>
+        <td>${p.approx_gb} GB</td>
+        <td>${st}</td>
+        <td>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            ${aj && (aj.status === 'running' || aj.status === 'queued')
+              ? `<button class="btn danger" onclick="cancelJob('${esc(aj.job_id)}')">取消</button>`
+              : `<button class="btn primary" onclick="startPkgDownload('${esc(p.id)}')">${p.installed ? '校验/重下' : '立即下载'}</button>`}
+            ${p.installed ? `<button class="btn" onclick="evictPkg('${esc(p.id)}')">清缓存</button>` : ''}
+          </div>
+        </td>
+      </tr>`;
+    }).join('');
+
+    const jbody = document.getElementById('jobsTableBody');
+    if(!r.jobs.length){
+      jbody.innerHTML = '<tr><td colspan="5" style="color:var(--muted);text-align:center;">暂无下载任务</td></tr>';
+    } else {
+      jbody.innerHTML = r.jobs.map(j => {
+        const cls = j.status === 'completed' ? 'ok' : j.status === 'failed' ? 'err' : j.status === 'running' ? 'warn' : '';
+        return `<tr>
+          <td>
+            <strong>${esc(j.title)}</strong>
+            <div style="font-size:11px;color:var(--muted);">${esc(j.current_file || j.target_path || '')} ${j.error ? ' · ' + esc(j.error) : ''}</div>
+          </td>
+          <td><span class="badge ${cls}">${esc(j.status)}</span></td>
+          <td>
+            <div class="bar"><div style="width:${j.progress_pct}%"></div></div>
+            <div style="font-size:11px;color:var(--muted);margin-top:3px;">${j.progress_pct}% · ${fmtBytes(j.downloaded_bytes)} / ${fmtBytes(j.total_bytes)}</div>
+          </td>
+          <td>${j.speed_mb_s} MB/s${j.eta_sec ? `<div style="font-size:11px;color:var(--muted);">ETA ${j.eta_sec}s</div>` : ''}</td>
+          <td>${(j.status==='running'||j.status==='queued') ? `<button class="btn danger" onclick="cancelJob('${esc(j.job_id)}')">取消</button>` : '—'}</td>
+        </tr>`;
+      }).join('');
+    }
+  } catch(e){
+    console.error(e);
+  }
+}
+
+async function saveDefaultPackages(){
+  const selected = [...document.querySelectorAll('.def-pkg-cb:checked')].map(c => c.value);
+  try {
+    const r = await api('/api/downloads/defaults', {
+      method: 'PUT',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({default_packages: selected}),
+    });
+    toast(`已保存默认下载列表 [${r.default_packages.join(', ') || '无'}]` + (r.persisted_to_drive ? ' (已写入云盘)' : ''));
+  } catch(e){
+    toast('保存失败: ' + e.message);
+  }
+}
+
+async function startPkgDownload(id){
+  try {
+    await api('/api/downloads/start', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({package_id: id})});
+    toast(`已开始并发下载: ${id}`);
+    loadDownloads();
+  } catch(e){ toast('下载失败: ' + e.message); }
+}
+
+async function submitCustomDownload(){
+  const body = {
+    kind: document.getElementById('dlKind').value,
+    source: document.getElementById('dlSource').value.trim(),
+    filename: document.getElementById('dlFilename').value.trim(),
+    target_subdir: document.getElementById('dlSubdir').value.trim() || 'custom',
+    save_to_drive: document.getElementById('dlSaveDrive').checked,
+  };
+  if(!body.source) return toast('请输入仓库 ID / URL / 云盘路径');
+  try {
+    await api('/api/downloads/custom', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+    toast('自定义任务已加入并发下载队列');
+    document.getElementById('dlSource').value = '';
+    loadDownloads();
+  } catch(e){ toast('提交失败: ' + e.message); }
+}
+
+async function cancelJob(id){
+  await api(`/api/downloads/${id}/cancel`, {method:'POST'});
+  toast('已取消下载任务');
+  loadDownloads();
+}
+
+async function evictPkg(id){
+  if(!confirm(`确定清理本地 NVMe 缓存 ${id}？（不会删除 Google Drive 中的个人文件）`)) return;
+  await api(`/api/downloads/packages/${id}`, {method:'DELETE'});
+  toast(`已清理缓存: ${id}`);
+  loadDownloads();
+  loadHealthAndNodes();
+}
+
+async function loadAssets(){
+  const app = document.getElementById('galApp').value;
+  const kind = document.getElementById('galKind').value;
+  const q = document.getElementById('galQuery').value.trim();
+  const qs = new URLSearchParams({app_slug: app, kind, query: q, limit: '48', refresh: '1'});
+  try {
+    const r = await api('/api/assets?' + qs.toString());
+    const grid = document.getElementById('galleryGrid');
+    if(!r.items.length){
+      grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;color:var(--muted);padding:40px;">暂无作品，启动服务生成后将自动无损持久化至 Google Drive。</div>';
+      return;
+    }
+    grid.innerHTML = r.items.map(it => {
+      let media = `<div style="color:var(--muted);">${esc(it.filename)}</div>`;
+      if(it.kind === 'image'){
+        media = `<a href="${esc(it.file_url)}" target="_blank" style="width:100%;height:100%;display:block;"><img src="${esc(it.file_url)}" loading="lazy"/></a>`;
+      } else if(it.kind === 'video'){
+        media = `<video src="${esc(it.file_url)}" controls preload="metadata"></video>`;
+      } else if(it.kind === 'audio'){
+        media = `<audio src="${esc(it.file_url)}" controls style="width:90%;"></audio>`;
+      }
+      const syncTag = it.synced_to_drive ? '<span class="badge ok">☁️ 已入云盘</span>' : '<span class="badge warn">⏳ 同步中</span>';
+      return `<div class="asset-card">
+        <div class="asset-media">${media}</div>
+        <div class="asset-body">
+          <div class="meta-row">
+            <span class="badge info">${esc(it.app_slug)}</span>
+            <span class="badge">${esc(it.node_id)}</span>
+            ${syncTag}
+          </div>
+          <div class="asset-prompt" title="${esc(it.prompt)}">${esc(it.prompt || it.filename)}</div>
+          <div style="color:var(--muted);font-size:11px;">${fmtBytes(it.size_bytes)}${it.width ? ` · ${it.width}×${it.height}` : ''}</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <a class="btn ok" style="padding:5px 9px;font-size:12px;" href="${esc(it.download_url)}">⬇ 原件下载</a>
+            <button class="btn" style="padding:5px 9px;font-size:12px;" onclick="navigator.clipboard.writeText('${esc(it.id)}');toast('已复制 asset_id')">复制 ID</button>
+            <button class="btn danger" style="padding:5px 9px;font-size:12px;" onclick="deleteAsset('${esc(it.id)}')">删除</button>
+          </div>
+        </div>
+      </div>`;
+    }).join('');
+  } catch(e){ toast('加载作品库失败: ' + e.message); }
+}
+
+async function uploadAsset(input){
+  const f = input.files && input.files[0];
+  if(!f) return;
+  const fd = new FormData();
+  fd.append('file', f);
+  fd.append('app_slug', 'uploads');
+  fd.append('prompt', f.name);
+  try {
+    const r = await api('/api/assets/upload', {method:'POST', body: fd});
+    toast(`已上传并同步云盘 (id=${r.asset.id})`);
+    input.value = '';
+    loadAssets();
+  } catch(e){ toast('上传失败: ' + e.message); }
+}
+
+async function deleteAsset(id){
+  if(!confirm('确定删除该作品（将同时移除本地与云盘文件）？')) return;
+  await api(`/api/assets/${id}`, {method:'DELETE'});
+  toast('已删除');
+  loadAssets();
+}
+
+async function refreshAll(){
+  await loadHealthAndNodes();
+  if(currentTab === 'apps') await loadApps();
+  if(currentTab === 'downloads') await loadDownloads();
+  if(currentTab === 'gallery') await loadAssets();
+}
+
+refreshAll();
+pollTimer = setInterval(()=>{
+  loadHealthAndNodes();
+  if(currentTab === 'apps') loadApps();
+  if(currentTab === 'downloads') loadDownloads();
+}, 4000);
+</script>
+</body>
+</html>

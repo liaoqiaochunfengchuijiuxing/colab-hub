@@ -1,0 +1,57 @@
+# colab-hub 配置文件模板（公开仓库示例，不含任何私有域名或密钥）
+# 在 Colab 中挂载 Google Drive 后，将个人配置放在：
+#   /content/drive/MyDrive/colab_hub/config/hub.yaml
+# 未配置的项目会自动回退到以下默认值，或从已有 tailscale_colab 凭据中自动发现。
+
+hub:
+  port: 7860
+  # 可选：公开仓库 Git URL（填好后多卡 Colab 可直接运行 boot.sh 无需重复传 COLAB_HUB_REPO）
+  repo_url: ""
+  # Google Drive 持久化根目录（所有生成资产、资产索引、个人配置均存于此）
+  drive_root: /content/drive/MyDrive/colab_hub
+  # 兼容已有的 Tailscale / Cloudflare 持久化凭据目录
+  network_state_dir: /content/drive/MyDrive/tailscale_colab
+  # Colab 本地高速 NVMe 热层目录（模型缓存、uv venv、实时 SQLite WAL）
+  local_root: /content/hub_runtime
+  # 节点标识：auto 表示自动检测多 GPU 冲突（首台占 main，第 2 台自动占 gpu2，依此类推）
+  node_id: auto
+  # 显存安全预留水位（GiB），启动新服务前若剩余显存不足则自动按 LRU 卸载空闲服务
+  vram_reserve_gb: 6.0
+
+network:
+  enable_tailscale: true
+  # 主节点（main）的 Tailscale 节点名与状态文件；多 GPU 时 gpu2 自动使用 <prefix>-gpu2 与 tailscaled-gpu2.state
+  ts_primary_hostname: colab-node
+  ts_hostname_prefix: colab
+  ts_primary_state_name: tailscaled.state
+
+  enable_cloudflare: true
+  # 你的 Cloudflare 根域名（例如 example.com），留空时若 Drive 已存在 cloudflared meta_*.json 则自动沿用
+  cf_base_domain: ""
+  # 主节点（main）绑定的完整域名与隧道名（例如 colab.example.com / colab-main）
+  # 多 GPU 时 gpu2 自动绑定 colab2.<cf_base_domain>（隧道 colab-gpu2），复用 Drive 里的 cert.pem 免重新授权！
+  cf_primary_hostname: ""
+  cf_primary_tunnel_name: colab-main
+  cf_subdomain_prefix: colab
+  # 强制纯 TCP HTTP/2，彻底绕开 Colab 容器出站 UDP ~1 Mbps 限速
+  cf_protocol: http2
+
+downloads:
+  # 开机自动预下载的模型包 ID 列表（用户可在 Web 控制台随时勾选/取消并持久化到 Drive hub.yaml）
+  # 默认仅预下载 qwen-image-21；MiniMax H3 三层权重（h3-common / h3-fl2v / h3-ref2v）按需下载
+  default_packages:
+    - qwen-image-21
+  # 最大同时进行的下载任务数
+  max_concurrent_jobs: 3
+  # 单文件 Range 分片并发连接数（每条 Range 独立解析 CDN 签名 URL，突破单连接限速）
+  range_connections: 32
+  # 单分片大小（MB）
+  chunk_size_mb: 64
+  # 若内存充裕（如 G4 177 GB RAM），是否优先将大权重放入 RAM tmpfs 以获得极致加载速度
+  prefer_ram_tmpfs: false
+
+apps:
+  # 开机自动启动的子服务列表（默认空：所有 GPU 服务均按需启动，节省显存与启动时间）
+  autostart: []
+  # 单个服务空闲多久后自动释放显存（分钟，0 表示不自动卸载）
+  default_idle_unload_minutes: 45

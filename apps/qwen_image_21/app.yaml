@@ -1,0 +1,10 @@
+slug: qwen-image-21
+name: Qwen-Image-2.1 生图工作台
+description: 文生图、多图参考编辑（最多 10 张）、原生透明 RGBA 输出，100% 无损 PNG 自动持久化至云盘
+port: 18001
+vram_gb: 32.0
+venv_name: qwen-image-21
+health_path: /api/health
+idle_unload_minutes: 45
+required_packages:
+  - qwen-image-21
