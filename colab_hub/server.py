@@ -265,6 +265,20 @@ def create_app(
         require_intranet(request)
         return await asyncio.to_thread(start_cf_login_flow, eff_cfg)
 
+    @app.post("/api/admin/git-pull")
+    async def api_admin_git_pull(request: Request):
+        require_intranet(request)
+        import subprocess
+
+        res = await asyncio.to_thread(
+            subprocess.run,
+            ["git", "-C", str(eff_cfg.repo_root), "pull", "--ff-only"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        return {"ok": res.returncode == 0, "stdout": res.stdout.strip(), "stderr": res.stderr.strip()}
+
     # ---- App Orchestration ----
 
     @app.get("/api/apps")

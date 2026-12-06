@@ -65,9 +65,9 @@ STATE: dict[str, Any] = {
 
 PIPE: Any = None
 PIPE_LOCK = threading.Lock()
-JOBS_LOCK = threading.Lock()
+JOBS_LOCK = threading.RLock()
 JOBS: dict[str, dict[str, Any]] = {}
-HISTORY_LOCK = threading.Lock()
+HISTORY_LOCK = threading.RLock()
 
 
 def get_gpu_stats() -> dict[str, Any]:
@@ -423,6 +423,19 @@ def api_image(filename: str) -> FileResponse:
     return FileResponse(fpath, media_type="image/png", filename=safe_name)
 
 
+@app.get("/api/jobs")
+def api_jobs_list() -> JSONResponse:
+    with JOBS_LOCK:
+        items = []
+        for j in JOBS.values():
+            snap = dict(j)
+            if snap.get("status") == "running" and snap.get("started_at"):
+                snap["elapsed"] = round(time.time() - snap["started_at"], 1)
+            items.append(snap)
+    items.sort(key=lambda x: x.get("created_ts", 0), reverse=True)
+    return JSONResponse({"items": items[:30]})
+
+
 @app.get("/api/jobs/{job_id}")
 def api_job(job_id: str) -> JSONResponse:
     with JOBS_LOCK:
@@ -467,10 +480,12 @@ def _enqueue_job(
     with JOBS_LOCK:
         JOBS[job_id] = {
             "job_id": job_id,
+            "prompt": prompt.strip(),
             "status": "queued",
             "step": 0,
             "total_steps": steps_c,
             "elapsed": 0.0,
+            "created_ts": time.time(),
             "message": "任务已提交，准备推理 ...",
             "seed": actual_seed,
             "asset_id": "",
@@ -681,7 +696,7 @@ async function pollHealth(){
     dot.className = 'dot ' + (d.model_status === 'ready' ? 'ready' : d.model_status === 'error' ? 'error' : '');
     document.getElementById('stText').textContent = d.load_message || d.model_status;
     document.getElementById('gpuText').textContent = `GPU: ${d.gpu || '-'} (${d.vram_allocated_gb || 0}/${d.vram_total_gb || 0}G)`;
-    document.getElementById('genBtn').disabled = d.model_status !== 'ready';
+    document.getElementById('genBtn').disabled = d.model_status !== 'ready' || Boolean(activeJobId);
   } catch {}
 }
 
@@ -700,6 +715,42 @@ function showResult(it){
   document.getElementById('metaText').textContent = `${it.width}×${it.height} · ${it.mode} · seed=${it.seed} · ${it.elapsed}s` + (it.asset_id ? ` · Drive ID: ${it.asset_id}` : '');
   const dl = document.getElementById('dlBtn');
   dl.href = it.image_url; dl.download = it.filename; dl.style.display = 'inline-flex';
+}
+
+let activeJobId = null;
+
+async function pollJobsState(){
+  try {
+    const r = await fetch('api/jobs'); const d = await r.json();
+    const items = d.items || [];
+    const running = items.find(j => j.status === 'running' || j.status === 'queued');
+    if(running){
+      activeJobId = running.job_id;
+      document.getElementById('genBtn').disabled = true;
+      document.getElementById('progWrap').style.display = 'block';
+      const pct = running.total_steps ? Math.round((running.step / running.total_steps) * 100) : 10;
+      document.getElementById('progFill').style.width = Math.max(8, pct) + '%';
+      document.getElementById('progText').textContent = `${running.message} (${running.elapsed}s)`;
+      return;
+    }
+    if(activeJobId){
+      const fin = items.find(j => j.job_id === activeJobId);
+      activeJobId = null;
+      document.getElementById('genBtn').disabled = false;
+      if(fin){
+        if(fin.status === 'done' && fin.result){
+          document.getElementById('progFill').style.width = '100%';
+          document.getElementById('progText').textContent = `${fin.message}`;
+          showResult(fin.result);
+          loadHistory();
+        } else if(fin.status === 'error'){
+          const err = document.getElementById('errBox');
+          err.textContent = fin.error || '生成失败';
+          err.style.display = 'block';
+        }
+      }
+    }
+  } catch {}
 }
 
 async function submitGen(){
@@ -730,29 +781,17 @@ async function submitGen(){
     const r = await fetch('api/generate', {method:'POST', body: fd});
     const d = await r.json();
     if(!r.ok) throw new Error(d.detail || '提交失败');
-    while(true){
-      await new Promise(res => setTimeout(res, 1000));
-      const jr = await fetch('api/jobs/' + d.job_id);
-      const jd = await jr.json();
-      const pct = jd.total_steps ? Math.round((jd.step / jd.total_steps) * 100) : 10;
-      document.getElementById('progFill').style.width = Math.max(8, pct) + '%';
-      document.getElementById('progText').textContent = `${jd.message} (${jd.elapsed}s)`;
-      if(jd.status === 'done'){
-        showResult(jd.result);
-        loadHistory();
-        break;
-      }
-      if(jd.status === 'error') throw new Error(jd.error || '生成失败');
-    }
+    activeJobId = d.job_id;
+    await pollJobsState();
   } catch(e){
     err.textContent = e.message; err.style.display = 'block';
-  } finally {
     btn.disabled = false;
   }
 }
 
-pollHealth(); loadHistory();
+pollHealth(); loadHistory(); pollJobsState();
 setInterval(pollHealth, 3500);
+setInterval(pollJobsState, 1500);
 </script>
 </body>
 </html>"""

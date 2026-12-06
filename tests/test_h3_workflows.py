@@ -75,3 +75,12 @@ def test_h3_all_four_workflow_graphs() -> None:
     assert g_lip["45"]["class_type"] == "LoadAudio"
     assert g_lip["16"]["class_type"] == "MiniMaxH3AddGuide"
     assert g_lip["7"]["inputs"]["conditioning"] == ["16", 0]
+
+
+def test_subapps_history_lock_is_reentrant() -> None:
+    """Guard against recursive HISTORY_LOCK deadlock in sub-app servers."""
+    root = Path(__file__).resolve().parent.parent
+    for rel in ("apps/minimax_h3/server.py", "apps/qwen_image_21/server.py"):
+        txt = (root / rel).read_text(encoding="utf-8")
+        assert "HISTORY_LOCK = threading.RLock()" in txt, f"{rel} must use threading.RLock for HISTORY_LOCK"
+        assert '@app.get("/api/jobs")' in txt, f"{rel} must expose GET /api/jobs for refresh progress recovery"

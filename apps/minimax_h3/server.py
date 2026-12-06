@@ -57,9 +57,9 @@ STATE: dict[str, Any] = {
 }
 
 COMFY_PROC: subprocess.Popen | None = None
-JOBS_LOCK = threading.Lock()
+JOBS_LOCK = threading.RLock()
 JOBS: dict[str, dict[str, Any]] = {}
-HISTORY_LOCK = threading.Lock()
+HISTORY_LOCK = threading.RLock()
 
 
 def check_installed_layers() -> dict[str, bool]:
@@ -240,19 +240,43 @@ atexit.register(_cleanup_comfy)
 
 def load_history() -> list[dict[str, Any]]:
     with HISTORY_LOCK:
+        items: list[dict[str, Any]] = []
         if HISTORY_INDEX.is_file():
             try:
                 data = json.loads(HISTORY_INDEX.read_text(encoding="utf-8"))
                 if isinstance(data, list):
-                    return data
+                    items = data
             except Exception:
-                pass
-        return []
+                items = []
+        known = {it.get("filename") for it in items if isinstance(it, dict)}
+        # Auto-discover any completed MP4/WebM files in OUT_DIR not yet indexed
+        if OUT_DIR.is_dir():
+            extras: list[dict[str, Any]] = []
+            for p in sorted(OUT_DIR.iterdir(), key=lambda x: x.stat().st_mtime, reverse=True):
+                if p.is_file() and p.suffix.lower() in (".mp4", ".webm", ".mov") and p.name not in known:
+                    extras.append(
+                        {
+                            "id": p.stem,
+                            "asset_id": "",
+                            "mode": "h3",
+                            "filename": p.name,
+                            "video_url": f"api/videos/{p.name}",
+                            "prompt": p.name,
+                            "duration_sec": 0,
+                            "aspect_ratio": "",
+                            "seed": 0,
+                            "elapsed": 0,
+                            "created_at": datetime.fromtimestamp(p.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
+                        }
+                    )
+            if extras:
+                items = extras + items
+        return items
 
 
 def append_history(entry: dict[str, Any]) -> None:
     with HISTORY_LOCK:
-        items = load_history()
+        items = [it for it in load_history() if it.get("filename") != entry.get("filename")]
         items.insert(0, entry)
         items = items[:100]
         tmp = HISTORY_INDEX.with_suffix(".tmp")
@@ -341,6 +365,65 @@ def _run_h3_job(
         )
 
         client_id = f"hub-{job_id[:8]}"
+        ws_stop = threading.Event()
+        node_labels = {
+            "UNETLoader": "加载视频主干模型",
+            "LoraLoaderModelOnly": "加载 Turbo LoRA",
+            "CLIPLoader": "加载 Qwen3-VL 文本编码器",
+            "VAELoader": "加载音视频 VAE",
+            "LoadImage": "读取输入图片",
+            "LoadAudio": "读取输入音频",
+            "MiniMaxH3ImageToVideo": "编码提示词与首尾帧",
+            "MiniMaxH3ReferenceToVideo": "编码提示词与参考素材",
+            "MiniMaxH3AddGuide": "注入音频驱动口型引导",
+            "SamplerCustomAdvanced": "GPU 采样去噪推理",
+            "VAEDecode": "解码视频帧",
+            "VAEDecodeAudio": "解码原生音频",
+            "CreateVideo": "合成 24fps 音视频流",
+            "SaveVideo": "封装输出 MP4 原片",
+        }
+
+        def _watch_comfy_ws() -> None:
+            try:
+                import websockets.sync.client as ws_sync  # type: ignore
+
+                with ws_sync.connect(f"ws://127.0.0.1:{COMFY_PORT}/ws?clientId={client_id}", open_timeout=5) as ws:
+                    while not ws_stop.is_set():
+                        try:
+                            raw = ws.recv(timeout=1.0)
+                        except TimeoutError:
+                            continue
+                        if not isinstance(raw, str):
+                            continue
+                        try:
+                            ev = json.loads(raw)
+                        except Exception:
+                            continue
+                        etype = ev.get("type")
+                        edata = ev.get("data") or {}
+                        if etype == "executing":
+                            nid = str(edata.get("node") or "")
+                            if nid and nid in graph:
+                                ct = graph[nid].get("class_type", "")
+                                label = node_labels.get(ct, ct or f"节点 {nid}")
+                                _update(stage=label, message=f"正在执行：{label} ...")
+                        elif etype == "progress":
+                            val = int(edata.get("value") or 0)
+                            mx = int(edata.get("max") or 0)
+                            if mx > 0:
+                                pct = min(99, max(1, int(val * 100 / mx)))
+                                _update(
+                                    step=val,
+                                    total_steps=mx,
+                                    progress_pct=pct,
+                                    message=f"GPU 采样去噪推理 ({val}/{mx}) ...",
+                                )
+            except Exception:
+                pass
+
+        ws_thread = threading.Thread(target=_watch_comfy_ws, daemon=True)
+        ws_thread.start()
+
         body = json.dumps({"prompt": graph, "client_id": client_id}).encode("utf-8")
         req = urllib.request.Request(
             f"{COMFY_BASE}/prompt",
@@ -352,45 +435,49 @@ def _run_h3_job(
             res = json.loads(resp.read().decode("utf-8"))
         prompt_id = res.get("prompt_id")
         if not prompt_id:
+            ws_stop.set()
             raise RuntimeError(f"ComfyUI rejected workflow: {res}")
 
-        _update(prompt_id=prompt_id, seed=actual_seed, num_frames=num_frames, message="正在 GPU 上推理视频与原生音频 ...")
+        _update(prompt_id=prompt_id, seed=actual_seed, num_frames=num_frames, message="已提交至 ComfyUI，正在 GPU 推理视频与原生音频 ...")
 
         out_video: Path | None = None
-        while True:
-            time.sleep(2.0)
-            elapsed = round(time.time() - t0, 1)
-            _update(elapsed=elapsed)
-            if elapsed > 1800:
-                raise TimeoutError("H3 video generation timed out after 30 minutes")
+        try:
+            while True:
+                time.sleep(1.5)
+                elapsed = round(time.time() - t0, 1)
+                _update(elapsed=elapsed)
+                if elapsed > 1800:
+                    raise TimeoutError("H3 video generation timed out after 30 minutes")
 
-            with urllib.request.urlopen(f"{COMFY_BASE}/history/{prompt_id}", timeout=15) as hresp:
-                hist = json.loads(hresp.read().decode("utf-8"))
-            entry = hist.get(prompt_id)
-            if not entry:
-                continue
+                with urllib.request.urlopen(f"{COMFY_BASE}/history/{prompt_id}", timeout=15) as hresp:
+                    hist = json.loads(hresp.read().decode("utf-8"))
+                entry = hist.get(prompt_id)
+                if not entry:
+                    continue
 
-            status_info = entry.get("status") or {}
-            if status_info.get("status_str") == "error":
-                raise RuntimeError(f"ComfyUI execution error: {status_info.get('messages')}")
+                status_info = entry.get("status") or {}
+                if status_info.get("status_str") == "error":
+                    raise RuntimeError(f"ComfyUI execution error: {status_info.get('messages')}")
 
-            outputs = entry.get("outputs") or {}
-            for node_out in outputs.values():
-                for key in ("videos", "gifs", "images"):
-                    for item in node_out.get(key) or []:
-                        fn = item.get("filename")
-                        sub = item.get("subfolder") or ""
-                        if fn and fn.lower().endswith((".mp4", ".webm", ".mov")):
-                            candidate = COMFY_DIR / "output" / sub / fn
-                            if candidate.is_file():
-                                out_video = candidate
-                                break
+                outputs = entry.get("outputs") or {}
+                for node_out in outputs.values():
+                    for key in ("videos", "gifs", "images"):
+                        for item in node_out.get(key) or []:
+                            fn = item.get("filename")
+                            sub = item.get("subfolder") or ""
+                            if fn and fn.lower().endswith((".mp4", ".webm", ".mov")):
+                                candidate = COMFY_DIR / "output" / sub / fn
+                                if candidate.is_file():
+                                    out_video = candidate
+                                    break
+                        if out_video:
+                            break
                     if out_video:
                         break
-                if out_video:
+                if out_video or status_info.get("completed"):
                     break
-            if out_video or status_info.get("completed"):
-                break
+        finally:
+            ws_stop.set()
 
         if not out_video or not out_video.is_file():
             raise RuntimeError("ComfyUI finished without producing an output video file")
@@ -425,6 +512,7 @@ def _run_h3_job(
         append_history(record)
         _update(
             status="done",
+            progress_pct=100,
             elapsed=total_sec,
             asset_id=asset_id,
             message=f"生成完成（{total_sec}s，已同步云盘）",
@@ -505,15 +593,28 @@ def api_video(filename: str) -> FileResponse:
     return FileResponse(p, media_type="video/mp4", filename=safe)
 
 
+def _snapshot_job(j: dict[str, Any]) -> dict[str, Any]:
+    snap = dict(j)
+    if snap.get("status") == "running" and snap.get("started_at"):
+        snap["elapsed"] = round(time.time() - snap["started_at"], 1)
+    return snap
+
+
+@app.get("/api/jobs")
+def api_jobs_list() -> JSONResponse:
+    with JOBS_LOCK:
+        items = [_snapshot_job(j) for j in JOBS.values()]
+    items.sort(key=lambda x: x.get("created_ts", 0), reverse=True)
+    return JSONResponse({"items": items[:30]})
+
+
 @app.get("/api/jobs/{job_id}")
 def api_job(job_id: str) -> JSONResponse:
     with JOBS_LOCK:
         j = JOBS.get(job_id)
         if not j:
             raise HTTPException(status_code=404, detail="Job not found")
-        snap = dict(j)
-    if snap["status"] == "running" and snap.get("started_at"):
-        snap["elapsed"] = round(time.time() - snap["started_at"], 1)
+        snap = _snapshot_job(j)
     return JSONResponse(snap)
 
 
@@ -523,8 +624,14 @@ def _start_job_thread(**kwargs: Any) -> dict[str, Any]:
         JOBS[job_id] = {
             "job_id": job_id,
             "mode": kwargs["mode"],
+            "prompt": str(kwargs.get("prompt") or "").strip(),
             "status": "queued",
+            "stage": "排队中",
+            "step": 0,
+            "total_steps": 4 if kwargs.get("turbo", True) else 20,
+            "progress_pct": 0,
             "elapsed": 0.0,
+            "created_ts": time.time(),
             "message": "任务已排队 ...",
             "asset_id": "",
             "result": None,
@@ -730,7 +837,16 @@ textarea{min-height:110px;resize:vertical;}
     </label>
 
     <button id="subBtn" class="btn primary" onclick="submitJob()">🎬 生成视频并自动入云盘</button>
-    <div id="statusMsg" style="font-size:12px;color:var(--muted);"></div>
+    <div id="progWrap" style="display:none;background:var(--panel2);border:1px solid var(--border);border-radius:10px;padding:10px 12px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;margin-bottom:6px;">
+        <strong id="progTitle" style="color:#c7d2fe;">任务进行中</strong>
+        <span id="progElapsed" style="color:var(--muted);">0s</span>
+      </div>
+      <div style="height:8px;background:#0f172a;border-radius:999px;overflow:hidden;border:1px solid var(--border);">
+        <div id="progFill" style="height:100%;width:8%;background:linear-gradient(90deg,#6366f1,#10b981);transition:width .3s;"></div>
+      </div>
+      <div id="statusMsg" style="font-size:12px;color:var(--muted);margin-top:6px;"></div>
+    </div>
     <div id="errBox" class="err"></div>
   </section>
 
@@ -773,7 +889,7 @@ async function pollHealth(){
       <span class="badge ${l['h3-fl2v']?'ok':'warn'}">h3-fl2v ${l['h3-fl2v']?'✓':'未下'}</span>
       <span class="badge ${l['h3-ref2v']?'ok':'warn'}">h3-ref2v ${l['h3-ref2v']?'✓':'未下'}</span>
       <a class="btn" href="comfy/" target="_blank" style="padding:5px 10px;font-size:12px;">原生 ComfyUI ↗</a>`;
-    document.getElementById('subBtn').disabled = d.comfy_status !== 'ready';
+    document.getElementById('subBtn').disabled = d.comfy_status !== 'ready' || Boolean(activeJobId);
     if(d.comfy_status === 'error' && d.error){
       const err = document.getElementById('errBox');
       err.textContent = d.message || d.error;
@@ -796,6 +912,62 @@ function showVideo(it){
   document.getElementById('metaText').textContent = `${it.mode} · ${it.aspect_ratio} · ${it.duration_sec}s · seed=${it.seed} · 耗时 ${it.elapsed}s` + (it.asset_id ? ` · Drive ID: ${it.asset_id}` : '');
   const dl = document.getElementById('dlBtn');
   dl.href = it.video_url; dl.download = it.filename; dl.style.display = 'inline-flex';
+}
+
+let activeJobId = null;
+let jobPollTimer = null;
+
+function renderJobProgress(jd){
+  const wrap = document.getElementById('progWrap');
+  const title = document.getElementById('progTitle');
+  const elapsed = document.getElementById('progElapsed');
+  const fill = document.getElementById('progFill');
+  const msg = document.getElementById('statusMsg');
+  const err = document.getElementById('errBox');
+
+  wrap.style.display = 'block';
+  const promptShort = (jd.prompt || '').slice(0, 28) + ((jd.prompt || '').length > 28 ? '…' : '');
+  title.textContent = `[${jd.mode || 'h3'}] ${promptShort || jd.job_id.slice(0,8)}`;
+  elapsed.textContent = `${jd.elapsed || 0}s`;
+  const pct = jd.status === 'done' ? 100 : Math.max(8, Number(jd.progress_pct || 0));
+  fill.style.width = pct + '%';
+  msg.textContent = jd.message || jd.stage || jd.status;
+
+  if(jd.status === 'error'){
+    err.textContent = jd.error || '视频生成失败';
+    err.style.display = 'block';
+  }
+}
+
+async function pollJobsState(){
+  try {
+    const r = await fetch('api/jobs');
+    const d = await r.json();
+    const items = d.items || [];
+    const running = items.find(j => j.status === 'running' || j.status === 'queued');
+    if(running){
+      activeJobId = running.job_id;
+      document.getElementById('subBtn').disabled = true;
+      renderJobProgress(running);
+      return;
+    }
+    // If a tracked job just finished (including after a page refresh), show it automatically!
+    if(activeJobId){
+      const finished = items.find(j => j.job_id === activeJobId);
+      activeJobId = null;
+      document.getElementById('subBtn').disabled = false;
+      if(finished){
+        renderJobProgress(finished);
+        if(finished.status === 'done' && finished.result){
+          showVideo(finished.result);
+          loadHistory();
+        }
+      }
+    } else if(items.length && items[0].status === 'done' && !document.querySelector('#stage video')){
+      // On fresh load/refresh with a completed job, preview latest result cleanly
+      if(items[0].result) showVideo(items[0].result);
+    }
+  } catch {}
 }
 
 async function submitJob(){
@@ -827,32 +999,24 @@ async function submitJob(){
   }
 
   const btn = document.getElementById('subBtn'); btn.disabled = true;
+  document.getElementById('progWrap').style.display = 'block';
+  document.getElementById('progFill').style.width = '6%';
   document.getElementById('statusMsg').textContent = '正在提交任务...';
   try {
     const r = await fetch('api/submit', {method:'POST', body: fd});
     const d = await r.json();
     if(!r.ok) throw new Error(d.detail || '提交失败');
-    while(true){
-      await new Promise(res => setTimeout(res, 2000));
-      const jr = await fetch('api/jobs/' + d.job_id);
-      const jd = await jr.json();
-      document.getElementById('statusMsg').textContent = `${jd.message} (${jd.elapsed}s)`;
-      if(jd.status === 'done'){
-        showVideo(jd.result);
-        loadHistory();
-        break;
-      }
-      if(jd.status === 'error') throw new Error(jd.error || '视频生成失败');
-    }
+    activeJobId = d.job_id;
+    await pollJobsState();
   } catch(e){
     err.textContent = e.message; err.style.display='block';
-  } finally {
     btn.disabled = false;
   }
 }
 
-pollHealth(); loadHistory();
+pollHealth(); loadHistory(); pollJobsState();
 setInterval(pollHealth, 4000);
+jobPollTimer = setInterval(pollJobsState, 1800);
 </script>
 </body>
 </html>"""
