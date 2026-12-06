@@ -321,9 +321,15 @@ async function loadApps(){
       const modelBadge = a.models_ready
         ? '<span class="badge ok">✓ 必需模型就绪</span>'
         : `<span class="badge warn">⬇ 缺模型: ${esc(a.missing_required_packages.join(', '))}</span>`;
-      const healthMsg = a.health && a.health.model_loaded === false ? '<span class="badge warn">权重加载中...</span>' : '';
+      const healthErr = a.health && a.health.error ? a.health.error : '';
+      const healthMsg = healthErr
+        ? `<span class="badge err">✖ 初始化异常</span>`
+        : (a.health && a.health.model_loaded === false
+            ? `<span class="badge warn">⏳ ${esc(a.health.load_message || a.health.message || '初始化中...')}</span>`
+            : '');
       const notice = a.license_notice ? `<div class="notice">ℹ️ ${esc(a.license_notice)}</div>` : '';
-      const errBox = a.last_error ? `<div class="notice" style="color:#fca5a5;border-color:rgba(239,68,68,.35);background:rgba(239,68,68,.1);">错误: ${esc(a.last_error)}</div>` : '';
+      const combinedErr = a.last_error || (healthErr ? (a.health.message || healthErr) : '');
+      const errBox = combinedErr ? `<div class="notice" style="color:#fca5a5;border-color:rgba(239,68,68,.35);background:rgba(239,68,68,.1);">错误: ${esc(combinedErr)}</div>` : '';
       return `<div class="card">
         <h3><span>${esc(a.name)}</span>${stBadge}</h3>
         <p class="desc">${esc(a.description)}</p>

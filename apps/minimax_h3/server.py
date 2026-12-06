@@ -87,9 +87,12 @@ def _link_model_dirs() -> None:
                 continue
             dst.unlink()
         elif dst.is_dir():
-            # Link individual files inside ComfyUI's existing dir without deleting anything
             for item in src.iterdir():
+                if item.name.endswith(".part"):
+                    continue
                 link_t = dst / item.name
+                if link_t.is_symlink() and not link_t.exists():
+                    link_t.unlink(missing_ok=True)
                 if not link_t.exists():
                     try:
                         link_t.symlink_to(item)
@@ -102,11 +105,42 @@ def _link_model_dirs() -> None:
             dst.mkdir(parents=True, exist_ok=True)
 
 
+def _install_comfy_requirements() -> None:
+    """Install ComfyUI's own pinned requirements.txt into the isolated minimax-h3 venv."""
+    req_file = COMFY_DIR / "requirements.txt"
+    marker = COMFY_DIR / ".hub_deps_commit"
+    if not req_file.is_file():
+        return
+    if marker.is_file() and marker.read_text(encoding="utf-8").strip() == COMFYUI_COMMIT:
+        return
+
+    STATE["message"] = "正在安装 ComfyUI 核心依赖 (requirements.txt，首次约需 30–60 秒) ..."
+    print(f"[MiniMax-H3] {STATE['message']}", flush=True)
+    if shutil.which("uv"):
+        cmd = ["uv", "pip", "install", "--python", sys.executable, "-r", str(req_file)]
+    else:
+        cmd = [sys.executable, "-m", "pip", "install", "-q", "-r", str(req_file)]
+    res = subprocess.run(cmd, cwd=str(COMFY_DIR), capture_output=True, text=True, timeout=900)
+    if res.returncode != 0:
+        tail = ((res.stderr or "") + "\n" + (res.stdout or "")).strip()[-1200:]
+        raise RuntimeError(f"ComfyUI requirements install failed (rc={res.returncode}): {tail}")
+    marker.write_text(COMFYUI_COMMIT, encoding="utf-8")
+    print("[MiniMax-H3] ComfyUI dependencies installed cleanly.", flush=True)
+
+
+def _tail_file(path: Path, lines: int = 40) -> str:
+    if not path.is_file():
+        return ""
+    return "\n".join(path.read_text(encoding="utf-8", errors="ignore").splitlines()[-lines:])
+
+
 def _ensure_comfyui_and_launch() -> None:
     global COMFY_PROC
+    log_path = WORK_DIR / "comfyui.log"
     try:
         if not (COMFY_DIR / "main.py").is_file():
             STATE["message"] = f"正在克隆 ComfyUI (commit {COMFYUI_COMMIT[:8]}) ..."
+            print(f"[MiniMax-H3] {STATE['message']}", flush=True)
             COMFY_DIR.parent.mkdir(parents=True, exist_ok=True)
             subprocess.run(
                 ["git", "clone", "--depth", "1", "https://github.com/comfyanonymous/ComfyUI.git", str(COMFY_DIR)],
@@ -124,11 +158,17 @@ def _ensure_comfyui_and_launch() -> None:
                 timeout=60,
             )
 
+        _install_comfy_requirements()
         _link_model_dirs()
 
+        # Terminate any stale ComfyUI process on COMFY_PORT
+        if platform.system().lower() != "windows":
+            subprocess.run(["pkill", "-f", f"main\\.py.*--port {COMFY_PORT}"], capture_output=True)
+            time.sleep(0.4)
+
         STATE["message"] = f"正在启动本地 ComfyUI 引擎 (127.0.0.1:{COMFY_PORT}) ..."
-        log_path = WORK_DIR / "comfyui.log"
-        log_f = open(log_path, "ab")
+        print(f"[MiniMax-H3] {STATE['message']}", flush=True)
+        log_f = open(log_path, "wb")
         kwargs: dict[str, Any] = {
             "cwd": str(COMFY_DIR),
             "stdout": log_f,
@@ -150,24 +190,31 @@ def _ensure_comfyui_and_launch() -> None:
             **kwargs,
         )
 
-        # Wait up to 90s for ComfyUI HTTP server
-        for _ in range(180):
+        # Wait up to 180s for ComfyUI HTTP server
+        for _ in range(360):
             if COMFY_PROC.poll() is not None:
-                raise RuntimeError(f"ComfyUI exited early (rc={COMFY_PROC.returncode})")
+                tail = _tail_file(log_path, 40)
+                print(f"[MiniMax-H3] ComfyUI exited (rc={COMFY_PROC.returncode}). Log tail:\n{tail}", flush=True)
+                last_lines = " | ".join([ln.strip() for ln in tail.splitlines()[-4:] if ln.strip()])
+                raise RuntimeError(f"ComfyUI exited early (rc={COMFY_PROC.returncode}): {last_lines[:320]}")
             try:
                 with urllib.request.urlopen(f"{COMFY_BASE}/system_stats", timeout=2) as resp:
                     if resp.status == 200:
                         STATE["comfy_status"] = "ready"
+                        STATE["error"] = None
                         STATE["message"] = "ComfyUI 引擎就绪"
                         print("[MiniMax-H3] ComfyUI ready", flush=True)
                         return
             except Exception:
                 time.sleep(0.5)
+        tail = _tail_file(log_path, 30)
+        print(f"[MiniMax-H3] ComfyUI startup timed out. Log tail:\n{tail}", flush=True)
         raise TimeoutError("Timed out waiting for ComfyUI HTTP endpoint")
     except Exception as exc:
         STATE["comfy_status"] = "error"
         STATE["error"] = f"{type(exc).__name__}: {exc}"
         STATE["message"] = f"ComfyUI 启动失败: {STATE['error']}"
+        print(f"[MiniMax-H3] ERROR: {STATE['message']}", flush=True)
         traceback.print_exc()
 
 
@@ -718,15 +765,20 @@ async function pollHealth(){
   try {
     const r = await fetch('api/health'); const d = await r.json();
     const box = document.getElementById('layerBadges');
-    const cCls = d.comfy_status === 'ready' ? 'ok' : 'warn';
+    const cCls = d.comfy_status === 'ready' ? 'ok' : (d.comfy_status === 'error' ? 'err' : 'warn');
     const l = d.layers || {};
     box.innerHTML = `
-      <span class="badge ${cCls}">ComfyUI: ${d.comfy_status}</span>
+      <span class="badge ${cCls}">ComfyUI: ${d.comfy_status === 'ready' ? '就绪' : d.message || d.comfy_status}</span>
       <span class="badge ${l['h3-common']?'ok':'warn'}">h3-common ${l['h3-common']?'✓':'未下'}</span>
       <span class="badge ${l['h3-fl2v']?'ok':'warn'}">h3-fl2v ${l['h3-fl2v']?'✓':'未下'}</span>
       <span class="badge ${l['h3-ref2v']?'ok':'warn'}">h3-ref2v ${l['h3-ref2v']?'✓':'未下'}</span>
       <a class="btn" href="comfy/" target="_blank" style="padding:5px 10px;font-size:12px;">原生 ComfyUI ↗</a>`;
     document.getElementById('subBtn').disabled = d.comfy_status !== 'ready';
+    if(d.comfy_status === 'error' && d.error){
+      const err = document.getElementById('errBox');
+      err.textContent = d.message || d.error;
+      err.style.display = 'block';
+    }
   } catch {}
 }
 
