@@ -82,8 +82,10 @@ def _dir_size_bytes(path: Path) -> int:
     total = 0
     for root, _, files in os.walk(path):
         for fn in files:
+            p = Path(root) / fn
             try:
-                total += (Path(root) / fn).stat().st_size
+                if not p.is_symlink():
+                    total += p.stat().st_size
             except OSError:
                 pass
     return total

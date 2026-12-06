@@ -190,33 +190,37 @@ def _start_tailscale(cfg: HubConfig, status: NetworkStatus, stop_event: threadin
         if m:
             status.ts_auth_url = m.group(0)
 
-    # Refresh IP and MagicDNS URL
-    st = _run(ts_cmd_base + ["status", "--json"], timeout=15)
-    if st.returncode == 0:
-        try:
-            data = json.loads(st.stdout)
-            if data.get("BackendState") == "Running":
-                self_node = data.get("Self") or {}
-                ips = self_node.get("TailscaleIPs") or []
-                dns_name = str(self_node.get("DNSName") or "").rstrip(".")
-                if self_node.get("HostName"):
-                    status.ts_hostname = str(self_node["HostName"])
-                status.ts_ip = ips[0] if ips else ""
-                status.ts_connected = True
+    # Refresh IP and MagicDNS URL (poll briefly until tailscaled reports Running)
+    for _ in range(10):
+        st = _run(ts_cmd_base + ["status", "--json"], timeout=15)
+        if st.returncode == 0:
+            try:
+                data = json.loads(st.stdout)
+                if data.get("BackendState") == "Running":
+                    self_node = data.get("Self") or {}
+                    ips = self_node.get("TailscaleIPs") or []
+                    dns_name = str(self_node.get("DNSName") or "").rstrip(".")
+                    if self_node.get("HostName"):
+                        status.ts_hostname = str(self_node["HostName"])
+                    status.ts_ip = ips[0] if ips else ""
+                    status.ts_connected = True
 
-                # Configure tailscale serve -> local Hub port
-                _run(ts_cmd_base + ["serve", "reset"], timeout=15)
-                serve_res = _run(ts_cmd_base + ["serve", "--bg", str(cfg.port)], timeout=15)
-                if serve_res.returncode == 0 and dns_name:
-                    status.ts_url = f"https://{dns_name}"
-                elif status.ts_ip:
-                    status.ts_url = f"http://{status.ts_ip}:{cfg.port}"
+                    # Configure tailscale serve -> local Hub port
+                    _run(ts_cmd_base + ["serve", "reset"], timeout=15)
+                    serve_res = _run(ts_cmd_base + ["serve", "--bg", str(cfg.port)], timeout=15)
+                    if serve_res.returncode == 0 and dns_name:
+                        status.ts_url = f"https://{dns_name}"
+                    elif status.ts_ip:
+                        status.ts_url = f"http://{status.ts_ip}:{cfg.port}"
 
-                # Persist state immediately + background periodic sync
-                if cfg.network_state_dir.is_dir():
-                    _atomic_copy(TS_LOCAL_STATE, drive_state)
-        except Exception as exc:
-            status.errors.append(f"tailscale status parse failed: {exc}")
+                    # Persist state immediately + background periodic sync
+                    if cfg.network_state_dir.is_dir():
+                        _atomic_copy(TS_LOCAL_STATE, drive_state)
+                    break
+            except Exception as exc:
+                status.errors.append(f"tailscale status parse failed: {exc}")
+                break
+        time.sleep(0.6)
 
     def _sync_loop() -> None:
         while not stop_event.wait(60.0):
