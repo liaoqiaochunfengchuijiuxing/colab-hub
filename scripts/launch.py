@@ -134,7 +134,7 @@ def main() -> int:
     if not cfg.drive_available:
         print(
             "[colab-hub] ⚠️ Google Drive 未挂载（仅使用本地临时存储）。"
-            "在 Colab 中建议先执行: from google.colab import drive; drive.mount('/content/drive')",
+            "建议先在 Colab 左侧「文件」栏手动点击挂载 Google Drive 图标后再启动。",
             flush=True,
         )
 

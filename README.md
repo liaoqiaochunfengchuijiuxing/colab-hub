@@ -51,10 +51,9 @@ downloads:
 
 ### 2. 一行代码启动（单卡 / 多卡通用）
 
-在 Google Colab 笔记本中挂载 Google Drive 后运行一行命令：
+在 Google Colab 左侧「文件」面板中点击挂载 Google Drive 后，直接运行一行命令即可（代码不会重复调用 `drive.mount`，避免反复弹出授权）：
 
 ```python
-from google.colab import drive; drive.mount('/content/drive')
 !curl -fsSL https://raw.githubusercontent.com/liaoqiaochunfengchuijiuxing/colab-hub/main/scripts/boot.sh | bash
 ```
 
